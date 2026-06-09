@@ -1,0 +1,22 @@
+app:
+  kafka:
+    # Kafka broker address — overridden via Docker Compose environment.
+    brokers: ${KAFKA_BROKERS:localhost:9092}
+    # Topic to consume from.
+    topic: ${KAFKA_TOPIC:platform-events}
+    # Consumer group id — same across consumer-a and consumer-b for partition sharing.
+    group-id: ${KAFKA_GROUP_ID:broker-lesson0-group}
+    # Client id for log identification.
+    client-id: ${KAFKA_CLIENT_ID:consumer-a}
+    # Optional delay per message to simulate a slow consumer (Flow 5).
+    consumer-delay-ms: ${CONSUMER_DELAY_MS:0}
+
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:localhost:9092}
+    consumer:
+      group-id: ${KAFKA_GROUP_ID:broker-lesson0-group}
+      auto-offset-reset: earliest
+      # Use String deserializer — the listener parses JSON manually with Jackson.
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer

@@ -1,0 +1,98 @@
+# C# variant — same Kafka/UI infra, builds services from ../2-csharp (ASP.NET Core).
+# Start: docker compose -f compose-csharp.yaml up -d --build
+# Stop:  docker compose -f compose-csharp.yaml down -v
+name: 1-ordering-partitions-and-operations-csharp
+
+services:
+  # Kafka KRaft broker.
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka-csharp
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-csharp:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-csharp:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    networks:
+      - 1-ordering-csharp
+    restart: unless-stopped
+
+  # Kafka UI — port 8082 to avoid clash with TS (8080) and Java (8081).
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui-csharp
+    ports:
+      - "8082:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-csharp:9092
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-csharp
+    restart: unless-stopped
+
+  # ordering-producer — ASP.NET Core minimal API; POST /events → ProduceAsync with Key.
+  ordering-producer:
+    build:
+      context: ../2-csharp
+    container_name: 1-ordering-csharp-producer
+    ports:
+      - "3002:3000"
+    environment:
+      KAFKA_BROKERS: kafka-csharp:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: ordering-producer
+      PORT: 3000
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-csharp
+    restart: unless-stopped
+
+  # consumer-fast — no delay; lag stays near 0.
+  consumer-fast:
+    build:
+      context: ../2-csharp
+    container_name: 1-ordering-csharp-consumer-fast
+    environment:
+      KAFKA_BROKERS: kafka-csharp:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: consumer-fast
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "0"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-csharp
+    restart: unless-stopped
+
+  # consumer-slow — 3000ms/message delay; demonstrates growing lag.
+  consumer-slow:
+    build:
+      context: ../2-csharp
+    container_name: 1-ordering-csharp-consumer-slow
+    environment:
+      KAFKA_BROKERS: kafka-csharp:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: consumer-slow
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "3000"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-csharp
+    restart: unless-stopped
+
+networks:
+  1-ordering-csharp:
+    name: 1-ordering-csharp

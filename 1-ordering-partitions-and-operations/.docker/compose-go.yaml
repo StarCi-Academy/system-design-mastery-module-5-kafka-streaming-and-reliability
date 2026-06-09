@@ -1,0 +1,98 @@
+# Go variant — same Kafka/UI infra, builds services from ../3-go (Gin + kafka-go).
+# Start: docker compose -f compose-go.yaml up -d --build
+# Stop:  docker compose -f compose-go.yaml down -v
+name: 1-ordering-partitions-and-operations-go
+
+services:
+  # Kafka KRaft broker.
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka-go
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-go:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-go:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    networks:
+      - 1-ordering-go
+    restart: unless-stopped
+
+  # Kafka UI — port 8083 to avoid clashing with TS/Java/C# variants.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui-go
+    ports:
+      - "8083:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-go:9092
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-go
+    restart: unless-stopped
+
+  # ordering-producer — Go/Gin; POST /events → kafka.Writer with Hash balancer.
+  ordering-producer:
+    build:
+      context: ../3-go
+    container_name: 1-ordering-go-producer
+    ports:
+      - "3003:3000"
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: ordering-producer
+      PORT: 3000
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-go
+    restart: unless-stopped
+
+  # consumer-fast — 0ms; reads immediately, near-zero lag.
+  consumer-fast:
+    build:
+      context: ../3-go
+    container_name: 1-ordering-go-consumer-fast
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: consumer-fast
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "0"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-go
+    restart: unless-stopped
+
+  # consumer-slow — 3000ms/message; lag accumulates on its partitions.
+  consumer-slow:
+    build:
+      context: ../3-go
+    container_name: 1-ordering-go-consumer-slow
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: ordering-events
+      KAFKA_CLIENT_ID: consumer-slow
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "3000"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-go
+    restart: unless-stopped
+
+networks:
+  1-ordering-go:
+    name: 1-ordering-go

@@ -1,0 +1,27 @@
+server:
+  # HTTP port — overridden via PORT env var in Compose.
+  port: ${PORT:3000}
+
+app:
+  topic: ${APP_TOPIC:ordering-events}
+  client-id: ${APP_CLIENT_ID:consumer-fast}
+  consumer-delay-ms: ${CONSUMER_DELAY_MS:0}
+
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:kafka:9092}
+    producer:
+      # JsonSerializer converts the Envelope object to JSON bytes.
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        spring.json.add.type.headers: false
+    consumer:
+      # group-id shared by consumer-fast and consumer-slow → partitions are split.
+      group-id: ${KAFKA_GROUP_ID:broker-lesson1-group}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      properties:
+        spring.json.trusted.packages: "com.example.event"
+        spring.json.value.default.type: com.example.event.Envelope

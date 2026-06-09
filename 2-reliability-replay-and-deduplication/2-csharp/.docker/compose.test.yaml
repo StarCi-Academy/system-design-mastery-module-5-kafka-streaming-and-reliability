@@ -1,0 +1,85 @@
+# Test compose — standalone with ports remapped to 43xxx to avoid collision.
+# This file is used for E2E verification; students use compose.yaml on standard ports.
+name: 2-reliability-replay-and-deduplication-csharp-test
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: 2-reliability-csharp-test-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2QkM
+    networks:
+      - 2-reliability-csharp-test-net
+
+  ingest-api:
+    build:
+      context: ../ingest-api
+    container_name: 2-reliability-csharp-test-ingest-api
+    ports:
+      - "43200:3000"
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: reliability-events
+      PORT: "3000"
+    depends_on:
+      - kafka
+    networks:
+      - 2-reliability-csharp-test-net
+    restart: unless-stopped
+
+  reliability-consumer:
+    build:
+      context: ../reliability-consumer
+    container_name: 2-reliability-csharp-test-consumer
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: reliability-events
+      KAFKA_GROUP_ID: broker-lesson2-group-csharp-test
+      KAFKA_DLQ_TOPIC: reliability-events-dlq
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reliability_lab
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      - kafka
+      - postgres
+      - redis
+    networks:
+      - 2-reliability-csharp-test-net
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: 2-reliability-csharp-test-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reliability_lab
+    networks:
+      - 2-reliability-csharp-test-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: 2-reliability-csharp-test-redis
+    networks:
+      - 2-reliability-csharp-test-net
+
+networks:
+  2-reliability-csharp-test-net:
+    name: 2-reliability-csharp-test-net
+    driver: bridge

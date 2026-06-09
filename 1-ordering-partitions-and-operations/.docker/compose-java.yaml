@@ -1,0 +1,98 @@
+# Java variant — same Kafka/UI infra, builds services from ../1-java (Spring Boot).
+# Start: docker compose -f compose-java.yaml up -d --build
+# Stop:  docker compose -f compose-java.yaml down -v
+name: 1-ordering-partitions-and-operations-java
+
+services:
+  # Kafka KRaft broker — identical to the TypeScript variant.
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka-java
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-java:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-java:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    networks:
+      - 1-ordering-java
+    restart: unless-stopped
+
+  # Kafka UI — inspect topics, offsets, consumer lag.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui-java
+    ports:
+      - "8081:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-java:9092
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-java
+    restart: unless-stopped
+
+  # ordering-producer — Spring Boot; POST /events → KafkaTemplate.send(topic, key, value).
+  ordering-producer:
+    build:
+      context: ../1-java
+    container_name: 1-ordering-java-producer
+    ports:
+      - "3001:3000"
+    environment:
+      KAFKA_BROKERS: kafka-java:9092
+      APP_TOPIC: ordering-events
+      APP_CLIENT_ID: ordering-producer
+      PORT: 3000
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-java
+    restart: unless-stopped
+
+  # consumer-fast — 0ms delay; processes instantly.
+  consumer-fast:
+    build:
+      context: ../1-java
+    container_name: 1-ordering-java-consumer-fast
+    environment:
+      KAFKA_BROKERS: kafka-java:9092
+      APP_TOPIC: ordering-events
+      APP_CLIENT_ID: consumer-fast
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "0"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-java
+    restart: unless-stopped
+
+  # consumer-slow — 3000ms/message delay; demonstrates consumer lag.
+  consumer-slow:
+    build:
+      context: ../1-java
+    container_name: 1-ordering-java-consumer-slow
+    environment:
+      KAFKA_BROKERS: kafka-java:9092
+      APP_TOPIC: ordering-events
+      APP_CLIENT_ID: consumer-slow
+      KAFKA_GROUP_ID: broker-lesson1-group
+      CONSUMER_DELAY_MS: "3000"
+    depends_on:
+      - kafka
+    networks:
+      - 1-ordering-java
+    restart: unless-stopped
+
+networks:
+  1-ordering-java:
+    name: 1-ordering-java

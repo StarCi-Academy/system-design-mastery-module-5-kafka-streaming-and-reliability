@@ -1,0 +1,106 @@
+# Architecture: HTTP producer ingest-api -> platform-events topic; consumer-a/b same group, split partitions.
+# (EN: HTTP producer ingest-api -> platform-events topic; consumer-a/b share group partitions.)
+#
+# Start stack:
+#   cd 0-log-based-messaging-fundamentals/3-go/.docker && docker compose up -d --build
+#
+# Cleanup:
+#   docker compose down -v
+#
+name: 0-log-based-messaging-fundamentals-go
+
+services:
+  # Kafka KRaft broker — partitioned log for the lesson.
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka-go
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-go:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-go:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Auto-create platform-events with 3 partitions on first produce.
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    networks:
+      - go-net
+    restart: unless-stopped
+
+  # Kafka UI — inspect topics, offsets, consumer lag.
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui-go
+    ports:
+      # Kafka UI web port (host 38080 to avoid clash with TS/Java/C# stacks).
+      - "38080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-go:9092
+    depends_on:
+      - kafka
+    networks:
+      - go-net
+    restart: unless-stopped
+
+  # HTTP producer — POST /events (host 33000 to avoid clash with TS/Java/C# stacks).
+  ingest-api:
+    build:
+      context: ../ingest-api
+    container_name: 0-log-based-messaging-fundamentals-go-ingest-api
+    ports:
+      # HTTP API host -> container port.
+      - "33000:3000"
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: platform-events
+      PORT: 3000
+    depends_on:
+      - kafka
+    networks:
+      - go-net
+    restart: unless-stopped
+
+  # Consumer A — group broker-lesson0-group.
+  consumer-a:
+    build:
+      context: ../consumer-a
+    # No container_name: Flow 4 uses --scale consumer-a=4; Docker forbids scaling fixed container_name.
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: platform-events
+      KAFKA_CLIENT_ID: consumer-a
+      KAFKA_GROUP_ID: broker-lesson0-group
+      # Simulated slow-consumer delay (default 0) — Flow 5 sets 2000ms to observe lag.
+      CONSUMER_DELAY_MS: ${CONSUMER_DELAY_MS:-0}
+    depends_on:
+      - kafka
+    networks:
+      - go-net
+    restart: unless-stopped
+
+  # Consumer B — same group, shares partitions with consumer-a.
+  consumer-b:
+    build:
+      context: ../consumer-b
+    container_name: 0-log-based-messaging-fundamentals-go-consumer-b
+    environment:
+      KAFKA_BROKERS: kafka-go:9092
+      KAFKA_TOPIC: platform-events
+      KAFKA_CLIENT_ID: consumer-b
+      KAFKA_GROUP_ID: broker-lesson0-group
+    depends_on:
+      - kafka
+    networks:
+      - go-net
+    restart: unless-stopped
+
+networks:
+  go-net:
+    name: 0-log-based-messaging-fundamentals-go

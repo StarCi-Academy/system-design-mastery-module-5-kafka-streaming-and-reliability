@@ -1,0 +1,121 @@
+# Java variant — host ports remapped (1x prefix) to allow running alongside other language stacks.
+# Working directory: 2-reliability-replay-and-deduplication/1-java/.docker
+# Start: docker compose up -d --build
+# Cleanup: docker compose down -v
+#
+name: 2-reliability-replay-and-deduplication-java
+
+services:
+  # Kafka KRaft broker — partitioned log for the lesson.
+  # (EN: Kafka KRaft broker — partitioned log for the lesson.)
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: 2-reliability-java-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: "3"
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2QkE
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+  # Kafka UI — inspect topics, offsets, consumer lag.
+  # (EN: Kafka UI — topic / lag / offset.)
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: 2-reliability-java-kafka-ui
+    ports:
+      # Kafka UI web port — Java variant remapped to 18080.
+      # (EN: Kafka UI web port — Java variant host port 18080.)
+      - "18080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      - kafka
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+  # ingest-api — Spring Boot HTTP producer.
+  # (EN: ingest-api — Spring Boot HTTP producer: POST /events → Kafka.)
+  ingest-api:
+    build:
+      context: ../ingest-api
+    container_name: 2-reliability-java-ingest-api
+    ports:
+      # HTTP API host → container — Java variant remapped to 13000.
+      # (EN: HTTP API host → container port, Java variant 13000.)
+      - "13000:3000"
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: reliability-events
+      PORT: "3000"
+    depends_on:
+      - kafka
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+  # reliability-consumer — idempotent Spring Kafka consumer with Redis dedup + Postgres ground truth.
+  # (EN: reliability-consumer — idempotent consumer: Redis SETNX dedup + Postgres + DLQ via DefaultErrorHandler.)
+  reliability-consumer:
+    build:
+      context: ../reliability-consumer
+    container_name: 2-reliability-java-consumer
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      KAFKA_TOPIC: reliability-events
+      KAFKA_GROUP_ID: broker-lesson2-group-java
+      KAFKA_DLQ_TOPIC: reliability-events-dlq
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reliability_lab
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      - kafka
+      - postgres
+      - redis
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+  # Postgres — processed_events table with unique(clientMessageId).
+  # (EN: Postgres — persistence for processed_events with idempotency constraint.)
+  postgres:
+    image: postgres:16-alpine
+    container_name: 2-reliability-java-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: reliability_lab
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+  # Redis — dedup SETNX + sequence INCR.
+  # (EN: Redis — dedup SETNX + sequence INCR.)
+  redis:
+    image: redis:7-alpine
+    container_name: 2-reliability-java-redis
+    networks:
+      - 2-reliability-replay-and-deduplication-java
+    restart: unless-stopped
+
+networks:
+  2-reliability-replay-and-deduplication-java:
+    name: 2-reliability-replay-and-deduplication-java
+    driver: bridge
